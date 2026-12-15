@@ -239,7 +239,7 @@ const ORD=['primeira','segunda','terceira','quarta','quinta','sexta','sétima','
 function instr(s){
   const m=s.maneuver,t=m.type,mod=m.modifier||'straight',lr=/left/.test(mod)?'à esquerda':'à direita';
   if(t==='depart')return 'Siga em frente';
-  if(t==='arrive')return 'Você chegou ao destino';
+  if(t==='arrive')return 'Destino à frente';
   if(t==='roundabout'||t==='rotary')return `Na rotatória, pegue a ${ORD[(m.exit||1)-1]||m.exit+'ª'} saída`;
   if(t==='roundabout turn')return mod==='straight'?'Na rotatória, siga em frente':`Na rotatória, vire ${SIDE[mod]||lr}`;
   if(t==='exit roundabout'||t==='exit rotary')return 'Saia da rotatória';
@@ -362,14 +362,34 @@ function setDestMarker(ll){
 function camera(force){
   if(!S.follow||!S.pos)return;
   const h=map.getContainer().clientHeight,v=S.speed;
-  const z=v>22?17.4:v>11?18:18.6;
-  map.easeTo({center:S.pos,bearing:S.view3d?S.heading:0,pitch:S.view3d?62:0,zoom:z,
-    padding:{top:S.view3d?h*.5:(S.nav?h*.15:0),bottom:0,left:0,right:0},duration:force?700:S.sim?520:980,easing:force?(t=>t*(2-t)):(t=>t)});
+  const z=(v>22?17.4:v>11?18:18.6)-(S.view3d?0:.4);
+  /* 3D e 2D seguem o cursor do mesmo jeito: mapa girando com a direção e cursor na parte de baixo */
+  map.easeTo({center:S.pos,bearing:S.heading,pitch:S.view3d?62:0,zoom:z,
+    padding:{top:h*(S.view3d?.5:.3),bottom:0,left:0,right:0},duration:force?700:S.sim?520:980,easing:force?(t=>t*(2-t)):(t=>t)});
 }
 function setFollow(on){S.follow=on;$('#center').classList.toggle('on',!on);if(on)camera(true)}
 let backTimer=null;
-map.on('dragstart',e=>{if(!e.originalEvent)return;setFollow(false);clearTimeout(backTimer)});
-map.on('dragend',()=>{if(S.nav){clearTimeout(backTimer);backTimer=setTimeout(()=>setFollow(true),12000)}});
+/* qualquer gesto da pessoa (arrastar, pinça, girar, inclinar) solta a câmera; o botão de centralizar volta a seguir */
+for(const ev of ['dragstart','zoomstart','rotatestart','pitchstart'])map.on(ev,e=>{if(!e.originalEvent||!S.follow)return;setFollow(false);clearTimeout(backTimer)});
+for(const ev of ['dragend','zoomend','rotateend','pitchend'])map.on(ev,e=>{if(e.originalEvent&&S.nav&&!S.follow){clearTimeout(backTimer);backTimer=setTimeout(()=>setFollow(true),12000)}});
+
+/* bússola: parado ou devagar, o mapa e o cursor se alinham para onde o celular aponta */
+let compassT=0;
+function onCompass(e){
+  if(S.nav||S.sim||S.speed>1.5)return;
+  let h=e.webkitCompassHeading;
+  if(h==null){if(!e.absolute||e.alpha==null)return;h=360-e.alpha}
+  const so=(screen.orientation&&screen.orientation.angle)||0;h=(h+so+360)%360;
+  const now=performance.now();if(now-compassT<350)return;
+  if(Math.abs(((h-S.heading+540)%360)-180)<3)return;
+  compassT=now;S.heading=h;
+  if(S.pos&&me){drawMe(350);if(S.follow)map.easeTo({bearing:h,duration:350,easing:t=>t})}
+}
+function startCompass(){
+  const D=window.DeviceOrientationEvent;if(!D)return;
+  const add=()=>addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',onCompass);
+  if(typeof D.requestPermission==='function')D.requestPermission().then(x=>{if(x==='granted')add()}).catch(()=>{});else add();
+}
 
 /* ---------- GPS ---------- */
 function onFix(p){if(S.sim)return;const c=p.coords;handle({pt:[c.longitude,c.latitude],speed:c.speed,heading:c.heading,t:p.timestamp,acc:c.accuracy})}
@@ -658,8 +678,8 @@ $('#list').onclick=e=>{const b=e.target.closest('button[data-i]');if(b)setDest(f
 function paintVoice(){$('#wave').style.display=S.voice?'':'none';$('#mute').style.display=S.voice?'none':''}
 $('#voice').onclick=()=>{S.voice=!S.voice;store.set('voice',S.voice);paintVoice();if(!S.voice&&'speechSynthesis' in window)speechSynthesis.cancel();toast(S.voice?'Voz ligada':'Voz desligada')};
 $('#view').onclick=()=>{S.view3d=!S.view3d;store.set('3d',S.view3d);$('#view').textContent=S.view3d?'3D':'2D';
-  if(S.follow)camera(true);else map.easeTo({pitch:S.view3d?62:0,duration:600})};
-$('#center').onclick=()=>{if(!S.pos){toast('Aguardando sinal do GPS…');return}setFollow(true)};
+  if(S.pos)setFollow(true);else map.easeTo({pitch:S.view3d?62:0,duration:600})};
+$('#center').onclick=()=>{if(!S.pos){toast('Aguardando sinal do GPS…');return}clearTimeout(backTimer);setFollow(true)};
 $('#view').textContent=S.view3d?'3D':'2D';paintVoice();
 
 /* ---------- voz, aviso, tela ligada ---------- */
@@ -681,7 +701,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- abertura ---------- */
 if(!window.isSecureContext)$('#warn').hidden=false;
 $('#go').onclick=()=>{
-  $('#gate').hidden=true;startGPS();wake();
+  $('#gate').hidden=true;startGPS();startCompass();wake();
   if('speechSynthesis' in window){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}
 };
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
