@@ -2,7 +2,7 @@
 
 GPS para celular feito como app web (PWA): mapa cinza no estilo minimapa de jogo, rota rosa curva a curva, voz em português, velocímetro e previsão de chegada.
 
-- Mapa em 3D com prédios em volume e relevo (o botão 3D/2D desliga os dois em celulares mais fracos)
+- Mapa inclinado com prédios em volume (o botão 3D/2D alterna entre a visão inclinada e a de cima)
 - Busca de endereços e estabelecimentos por nome, priorizando os mais próximos
 - Atalhos de categoria: postos, farmácias, mercados, restaurantes, padarias e cafés, estacionamentos, hospitais, bancos
 - Estabelecimentos aparecem no mapa; tocar num deles traça a rota
@@ -24,4 +24,4 @@ Depois abra o link no celular e adicione à tela inicial (iPhone: Compartilhar �
 
 ## Serviços usados
 
-Mapas: OpenFreeMap / OpenStreetMap. Relevo: Mapzen Terrain Tiles (AWS). Rotas: FOSSGIS / OSRM. Busca de endereços: Nominatim. Busca de estabelecimentos por categoria: Overpass API. Todos gratuitos e sem chave, adequados para uso pessoal.
+Mapas: OpenFreeMap / OpenStreetMap. Rotas: FOSSGIS / OSRM. Busca de endereços: Nominatim. Busca de estabelecimentos por categoria: Overpass API. Todos gratuitos e sem chave, adequados para uso pessoal.
