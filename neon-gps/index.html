@@ -299,7 +299,7 @@ const mapStyle={version:8,
       'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],6],0,'#8f8a8b',30,'#a19c9d',120,'#b9b4b4'],
       'fill-extrusion-height':['interpolate',['linear'],['zoom'],15,0,16,['coalesce',['get','render_height'],6]],
       'fill-extrusion-base':['interpolate',['linear'],['zoom'],15,0,16,['coalesce',['get','render_min_height'],0]],
-      'fill-extrusion-opacity':.96,'fill-extrusion-vertical-gradient':true}},
+      'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':false}},
     {id:'road-names',type:'symbol',source:'o','source-layer':'transportation_name',minzoom:13,layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],13,11,18,14],'text-max-angle':30},paint:{'text-color':C.label,'text-halo-color':C.halo,'text-halo-width':1.2,'text-opacity':.85}},
     {id:'poi-dot',type:'circle',source:'o','source-layer':'poi',minzoom:16,filter:['has','name'],paint:{'circle-radius':4.5,'circle-color':'#4b4646','circle-stroke-color':'#d6d1cf','circle-stroke-width':1.5,'circle-pitch-alignment':'viewport'}},
     {id:'poi-name',type:'symbol',source:'o','source-layer':'poi',minzoom:16,filter:['has','name'],layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12,'text-anchor':'top','text-offset':[0,.6],'text-max-width':8},paint:{'text-color':'#3f3b3b','text-halo-color':'#c6c1bf','text-halo-width':1.4}},
@@ -310,7 +310,9 @@ const mapStyle={version:8,
   ]};
 
 /* ---------- mapa ---------- */
-const map=new maplibregl.Map({container:'map',style:mapStyle,center:S.pos||[-46.6333,-23.5505],zoom:S.pos?16:11,pitch:S.view3d?62:0,maxPitch:70,attributionControl:false,pixelRatio:Math.min(window.devicePixelRatio||1,2),fadeDuration:150});
+/* 55° com o carro a 35% do topo: o horizonte fica fora do quadro e o mapa carrega ~1/4 dos blocos que carregava com 62° */
+const PITCH=55;
+const map=new maplibregl.Map({container:'map',style:mapStyle,center:S.pos||[-46.6333,-23.5505],zoom:S.pos?16:11,pitch:S.view3d?PITCH:0,maxPitch:60,attributionControl:false,pixelRatio:Math.min(window.devicePixelRatio||1,2),fadeDuration:150});
 map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Rotas: FOSSGIS/OSRM · Busca: Nominatim e Overpass'}),'top-right');
 const EMPTY={type:'FeatureCollection',features:[]};
 let mapReady=false,pendingLine=null;
@@ -331,7 +333,9 @@ function setLine(coords,fade){
   if(!mapReady){pendingLine=coords;return}
   pendingLine=null;
   let f=0;
-  if(fade&&coords&&coords.length>1){let L=1;for(let i=1;i<coords.length;i++)L+=dist(coords[i-1],coords[i]);f=Math.min(.6,Math.round(45/L*1000)/1000)}
+  if(fade&&coords&&coords.length>1){let L=1;for(let i=1;i<coords.length;i++)L+=dist(coords[i-1],coords[i]);
+    /* comprimento arredondado em degraus de 10%: o degradê só é refeito quando muda de degrau, não a cada leitura do GPS */
+    L=Math.pow(1.1,Math.ceil(Math.log(L)/Math.log(1.1)));f=Math.min(.6,Math.round(45/L*1000)/1000)}
   if(f!==lastF){lastF=f;map.setPaintProperty('route-line','line-gradient',grad(f,'240,111,182'));map.setPaintProperty('route-case','line-gradient',grad(f,'255,222,240'))}
   map.getSource('route').setData(coords&&coords.length>1?{type:'Feature',geometry:{type:'LineString',coordinates:coords},properties:{}}:EMPTY);
 }
@@ -359,14 +363,18 @@ function setDestMarker(ll){
 }
 
 /* ---------- câmera ---------- */
+/* na estrada os prédios passam rápido demais para serem vistos: não desenhar economiza bateria */
+let bldOn=true;
+function bldVis(on){if(on===bldOn||!mapReady)return;bldOn=on;map.setLayoutProperty('bld','visibility',on?'visible':'none')}
 function camera(force){
   if(!S.follow||!S.pos)return;
   const h=map.getContainer().clientHeight,v=S.speed;
   const z=v>22?17.4:v>11?18:18.6;
-  map.easeTo({center:S.pos,bearing:S.view3d?S.heading:0,pitch:S.view3d?62:0,zoom:z,
-    padding:{top:S.view3d?h*.5:(S.nav?h*.15:0),bottom:0,left:0,right:0},duration:force?700:S.sim?520:980,easing:force?(t=>t*(2-t)):(t=>t)});
+  bldVis(v<=22);
+  map.easeTo({center:S.pos,bearing:S.view3d?S.heading:0,pitch:S.view3d?PITCH:0,zoom:z,
+    padding:{top:S.view3d?h*.35:(S.nav?h*.15:0),bottom:0,left:0,right:0},duration:force?700:S.sim?520:980,easing:force?(t=>t*(2-t)):(t=>t)});
 }
-function setFollow(on){S.follow=on;$('#center').classList.toggle('on',!on);if(on)camera(true)}
+function setFollow(on){S.follow=on;if(!on)bldVis(true);$('#center').classList.toggle('on',!on);if(on)camera(true)}
 let backTimer=null;
 map.on('dragstart',e=>{if(!e.originalEvent)return;setFollow(false);clearTimeout(backTimer)});
 map.on('dragend',()=>{if(S.nav){clearTimeout(backTimer);backTimer=setTimeout(()=>setFollow(true),12000)}});
@@ -408,7 +416,9 @@ function navUpdate(pt){
   if(b.d>tol){S.off++;if(S.off>=3)reroute()}else S.off=0;
   S.idx=b.i;
   const prog=r.cum[b.i]+b.t*(r.cum[b.i+1]-r.cum[b.i]),remain=Math.max(0,r.total-prog);
-  setLine([b.pt,...c.slice(b.i+1)],true);
+  /* só os próximos 6 km vão para o mapa: rotas longas não são reprocessadas inteiras a cada leitura */
+  let e=b.i+1;while(e<n-1&&r.cum[e]-prog<6000)e++;
+  setLine([b.pt,...c.slice(b.i+1,e+1)],true);
   let k=r.steps.findIndex((s,j)=>j>0&&s.at>prog+3);if(k<0)k=r.steps.length-1;
   const st=r.steps[k],dn=Math.max(0,st.at-prog),nx=r.steps[k+1];
   $('#tIcon').innerHTML=icon(st);
@@ -658,7 +668,7 @@ $('#list').onclick=e=>{const b=e.target.closest('button[data-i]');if(b)setDest(f
 function paintVoice(){$('#wave').style.display=S.voice?'':'none';$('#mute').style.display=S.voice?'none':''}
 $('#voice').onclick=()=>{S.voice=!S.voice;store.set('voice',S.voice);paintVoice();if(!S.voice&&'speechSynthesis' in window)speechSynthesis.cancel();toast(S.voice?'Voz ligada':'Voz desligada')};
 $('#view').onclick=()=>{S.view3d=!S.view3d;store.set('3d',S.view3d);$('#view').textContent=S.view3d?'3D':'2D';
-  if(S.follow)camera(true);else map.easeTo({pitch:S.view3d?62:0,duration:600})};
+  if(S.follow)camera(true);else map.easeTo({pitch:S.view3d?PITCH:0,duration:600})};
 $('#center').onclick=()=>{if(!S.pos){toast('Aguardando sinal do GPS…');return}setFollow(true)};
 $('#view').textContent=S.view3d?'3D':'2D';paintVoice();
 
